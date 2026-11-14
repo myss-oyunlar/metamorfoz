@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Adını Sonra Koyarız</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="hud">
+    <div>Puan: <span id="score">0</span></div>
+    <div>En yüksek: <span id="best">0</span></div>
+  </div>
+  <div id="help">Ok tuşları / WASD ile hareket et · Sarı topları topla</div>
+
+  <!--
+    Plain <script> tags, not ES modules: browsers block module imports from file:// pages,
+    so every file here must be a classic script that shares globals.
+  -->
+  <script src="lib/three.min.js"></script>
+  <script src="js/save.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
