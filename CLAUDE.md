@@ -12,7 +12,10 @@ The game is the vehicle; the child should learn something at each step. Weave it
 - **Ask him to predict before running.** "Hızı 8'den 16'ya çıkarırsak ne olur sence?" Then he
   checks. Being wrong is part of the fun.
 - **Let him turn the knobs himself.** Numbers he may want to change (speed, size, colors,
-  counts) live in one file with Turkish names, so he can edit a value, refresh, and see the effect.
+  counts) live in `js/ayarlar.js` with Turkish names, so he can edit a value, refresh, and see
+  the effect.
+- **No eating humans.** His father ruled it out: divers freed from shark cages are carried back
+  to their ship in the creature's mouth.
 - **Math at his level**: addition and subtraction up to 100, counting by 2/5/10, intro to
   multiplication as repeated addition, comparing numbers, shapes, measuring, simple coordinates
   as "steps right / steps forward". Use these inside the game mechanics (scoring, puzzles,
@@ -32,6 +35,7 @@ The game is the vehicle; the child should learn something at each step. Weave it
 - Must run by opening `index.html` from disk (`file://`), with no web server and no internet.
   Browsers block ES module imports on `file://`, so every script is a classic `<script>` sharing
   globals, and three.js is vendored as r159, the last release with a classic build.
+- `index.html?asama=N` starts at stage N, for trying out later stages.
 - Persistent data goes through `Save` in `js/save.js` (localStorage with a game-specific key
   prefix).
 - Git author for this repo is the personal address in `.git/config`; never use a work address.

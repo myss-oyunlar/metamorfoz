@@ -1,26 +1,153 @@
+:root {
+  --panel: rgba(0, 20, 40, 0.55);
+  --text: #fff;
+  --accent: #ffd32a;
+}
+
 html, body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #87ceeb;
-  font-family: system-ui, sans-serif;
+  background: #041c3a;
+  color: var(--text);
+  font-family: system-ui, "Segoe UI", sans-serif;
+  user-select: none;
 }
 
 canvas {
   display: block;
+  touch-action: none;
 }
 
 #hud {
   position: fixed;
   top: 12px;
   left: 12px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.45);
-  color: #fff;
-  font-size: 20px;
-  line-height: 1.4;
+  min-width: 200px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--panel);
   pointer-events: none;
+}
+
+#stage-name {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+#progress {
+  height: 14px;
+  margin-top: 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+}
+
+#progress-bar {
+  width: 0;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s;
+}
+
+#progress-text {
+  margin-top: 4px;
+  font-size: 18px;
+}
+
+#lives {
+  margin-top: 4px;
+  font-size: 22px;
+  letter-spacing: 2px;
+}
+
+#ladder {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.55;
+  pointer-events: none;
+}
+
+#ladder li {
+  opacity: 0.45;
+}
+
+#ladder li.done {
+  opacity: 0.8;
+}
+
+#ladder li.done::before {
+  content: "✓ ";
+}
+
+#ladder li.current {
+  opacity: 1;
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+#ladder li.current::before {
+  content: "▶ ";
+}
+
+#banner {
+  position: fixed;
+  top: 22%;
+  left: 50%;
+  max-width: 80vw;
+  padding: 14px 24px;
+  border-radius: 16px;
+  background: var(--panel);
+  font-size: 30px;
+  font-weight: 700;
+  text-align: center;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.9);
+  transition: opacity 0.3s, transform 0.3s;
+  pointer-events: none;
+}
+
+#banner.show {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+}
+
+#hurt-flash {
+  position: fixed;
+  inset: 0;
+  box-shadow: inset 0 0 120px 40px rgba(255, 0, 0, 0.7);
+  opacity: 0;
+  pointer-events: none;
+}
+
+#hurt-flash.on {
+  animation: hurt 0.6s ease-out;
+}
+
+@keyframes hurt {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+#restart {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
 }
 
 #help {
@@ -30,8 +157,7 @@ canvas {
   transform: translateX(-50%);
   padding: 6px 12px;
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.45);
-  color: #fff;
+  background: var(--panel);
   font-size: 14px;
   pointer-events: none;
 }
