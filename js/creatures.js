@@ -257,6 +257,186 @@ const Creatures = (() => {
     };
   }
 
+  // ---------- Land animals: they stand with their feet at y = -0.45 ----------
+
+  // A leg hanging from `position` and splayed sideways (`side` is 1 or -1), then fanned
+  // forward or back around the vertical by `fan`.
+  function splayedLeg(parent, position, side, splay, fan, segments, length, thickness, color) {
+    const pivots = tentacle(parent, position, [0, 0, 0], segments, length, thickness, color);
+    pivots[0].rotation.order = 'YXZ';
+    pivots[0].rotation.set(-side * splay, fan, 0);
+    return pivots;
+  }
+
+  function walk(legs, t, speed, amount) {
+    legs.forEach((leg, i) => {
+      leg[0].rotation.z = leg[0].userData.baseZ + Math.sin(t * speed + (i % 2) * Math.PI) * amount;
+    });
+  }
+
+  function ant(color) {
+    const root = new THREE.Group();
+    part(root, geometries.sphere, color, [0.25, 0.22, 0.22], [0.33, -0.15, 0]);
+    part(root, geometries.sphere, color, [0.28, 0.18, 0.18], [0.08, -0.18, 0]);
+    part(root, geometries.sphere, color, [0.42, 0.32, 0.32], [-0.25, -0.12, 0]);
+    eyes(root, 0.4, -0.1, 0.08, 0.08);
+    const feelers = [1, -1].map((side) => tentacle(root, [0.4, -0.06, side * 0.05], [side * 0.4, 0, Math.PI - 0.6], 2, 0.3, 0.02, color));
+    const legs = [];
+    for (const side of [1, -1]) {
+      for (const fan of [-0.5, 0, 0.5]) legs.push(splayedLeg(root, [0.08, -0.2, side * 0.05], side, 0.8, fan, 1, 0.35, 0.03, color));
+    }
+    return {
+      root,
+      animate(t) {
+        walk(legs, t, 16, 0.4);
+        feelers.forEach((feeler) => sway(feeler, t, 4, 0.2));
+      },
+    };
+  }
+
+  function spider(color) {
+    const root = new THREE.Group();
+    part(root, geometries.sphere, color, [0.45, 0.38, 0.38], [-0.2, -0.05, 0]);
+    part(root, geometries.sphere, color, [0.28, 0.2, 0.25], [0.1, -0.12, 0]);
+    eyes(root, 0.22, -0.06, 0.06, 0.06);
+    eyes(root, 0.2, -0.01, 0.1, 0.045);
+    const legs = [];
+    for (const side of [1, -1]) {
+      for (const fan of [-0.9, -0.3, 0.3, 0.9]) {
+        const leg = splayedLeg(root, [0.08, -0.1, side * 0.08], side, 1.25, fan, 2, 0.6, 0.035, color);
+        leg[1].rotation.x = side * 1.4; // knee bends the lower half down to the ground
+        legs.push(leg);
+      }
+    }
+    return { root, animate: (t) => walk(legs, t, 14, 0.3) };
+  }
+
+  function frog(color) {
+    const root = new THREE.Group();
+    const body = new THREE.Group();
+    root.add(body);
+    part(body, geometries.sphere, color, [0.6, 0.4, 0.55], [-0.05, -0.22, 0], [0, 0, 0.3]);
+    part(body, geometries.sphere, color, [0.4, 0.28, 0.45], [0.22, -0.12, 0]);
+    part(body, geometries.sphere, '#f6e58d', [0.45, 0.2, 0.4], [0.05, -0.32, 0]);
+    eyes(body, 0.28, 0.05, 0.13, 0.15);
+    for (const side of [1, -1]) {
+      part(body, geometries.sphere, color, [0.35, 0.2, 0.18], [-0.18, -0.33, side * 0.25]);
+      tentacle(body, [0.22, -0.25, side * 0.15], [0, 0, 0.3], 1, 0.2, 0.06, color);
+    }
+    return {
+      root,
+      animate(t) {
+        body.position.y = Math.abs(Math.sin(t * 3)) * 0.15;
+      },
+    };
+  }
+
+  // Four-legged animal. Options: len/h/w of the body, leg length and thickness, head size,
+  // snout length, ears ('round', 'pointy', 'long', 'big'), tail ('thin', 'bushy', 'ball', 'thick'),
+  // and extras: neck, trunk, wings, horns, glowing eyes.
+  function quadruped(color, o) {
+    const root = new THREE.Group();
+    const dark = toColor(color).clone().multiplyScalar(0.6);
+    const bodyY = -0.45 + o.leg + o.h * 0.4;
+    part(root, geometries.sphere, color, [o.len, o.h, o.w], [0, bodyY, 0]);
+
+    const head = new THREE.Group();
+    head.position.set(o.len * 0.5 + o.head * 0.25 + (o.neck ?? 0) * 0.5, bodyY + o.h * 0.35 + (o.neck ?? 0), 0);
+    root.add(head);
+    if (o.neck) {
+      part(root, geometries.sphere, color, [o.neck * 1.6, o.neck * 2.2, o.w * 0.45],
+        [o.len * 0.45 + o.neck * 0.3, bodyY + o.h * 0.25 + o.neck * 0.5, 0], [0, 0, -0.6]);
+    }
+    const s = o.head;
+    part(head, geometries.sphere, color, [s, s * 0.85, s * 0.85]);
+    if (o.snout) {
+      part(head, geometries.sphere, color, [o.snout, s * 0.45, s * 0.5], [s * 0.45, -s * 0.12, 0]);
+      part(head, geometries.sphere, 'siyah', [s * 0.15, s * 0.12, s * 0.15], [s * 0.45 + o.snout * 0.48, -s * 0.05, 0]);
+    }
+    if (o.glowEyes) eyes(head, s * 0.3, s * 0.15, s * 0.3, s * 0.24, 'sarı', { emissive: '#ffb000', emissiveIntensity: 0.8 });
+    else eyes(head, s * 0.3, s * 0.15, s * 0.3, s * 0.22);
+
+    for (const side of [1, -1]) {
+      if (o.ears === 'round') part(head, geometries.sphere, color, [s * 0.1, s * 0.35, s * 0.35], [-s * 0.05, s * 0.4, side * s * 0.3]);
+      if (o.ears === 'pointy') part(head, geometries.cone, color, [s * 0.25, s * 0.4, s * 0.12], [-s * 0.05, s * 0.48, side * s * 0.22]);
+      if (o.ears === 'long') part(head, geometries.sphere, color, [s * 0.18, s * 0.9, s * 0.25], [-s * 0.1, s * 0.75, side * s * 0.16], [side * 0.15, 0, 0]);
+      if (o.ears === 'big') part(head, geometries.sphere, color, [s * 0.08, s * 0.9, s * 0.8], [-s * 0.15, s * 0.05, side * s * 0.5]);
+      if (o.horns) part(head, geometries.cone, 'beyaz', [s * 0.12, s * 0.5, s * 0.12], [-s * 0.2, s * 0.55, side * s * 0.2], [side * 0.2, 0, 0.6]);
+      if (o.tusks) part(head, geometries.cone, 'beyaz', [s * 0.08, s * 0.45, s * 0.08], [s * 0.45, -s * 0.35, side * s * 0.2], [0, 0, -2]);
+    }
+    const trunk = o.trunk ? tentacle(head, [s * 0.42, -s * 0.15, 0], [0, 0, 0.3], 3, 0.42, s * 0.28, color) : null;
+
+    const legs = [];
+    for (const x of [o.len * 0.3, -o.len * 0.3]) {
+      for (const side of [1, -1]) legs.push(tentacle(root, [x, -0.45 + o.leg, side * o.w * 0.3], [0, 0, 0], 1, o.leg, o.legThick, color));
+    }
+    // Diagonal legs step together: front-left with back-right.
+    [legs[2], legs[3]] = [legs[3], legs[2]];
+
+    let tail = null;
+    const tailBase = [-o.len * 0.47, bodyY + o.h * 0.1, 0];
+    if (o.tail === 'thin') tail = tentacle(root, tailBase, [0, 0, -1.15], 3, o.tailLen ?? 0.4, 0.04, color);
+    if (o.tail === 'thick') tail = tentacle(root, tailBase, [0, 0, -Math.PI / 2 + 0.15], 3, o.tailLen ?? 0.5, o.h * 0.7, color);
+    if (o.tail === 'bushy' || o.tail === 'ball') {
+      const pivot = new THREE.Group();
+      pivot.position.set(...tailBase);
+      root.add(pivot);
+      if (o.tail === 'bushy') part(pivot, geometries.sphere, color, [0.38, 0.13, 0.13], [-0.17, 0.03, 0], [0, 0, 0.3]);
+      else part(pivot, geometries.sphere, 'beyaz', [0.12, 0.12, 0.12], [-0.03, 0.03, 0]);
+      tail = [pivot];
+    }
+
+    const wings = o.wings ? [1, -1].map((side) => {
+      const pivot = new THREE.Group();
+      pivot.position.set(0.05, bodyY + o.h * 0.35, side * o.w * 0.25);
+      root.add(pivot);
+      part(pivot, geometries.cone, dark, [0.45, 0.75, 0.03], [0, 0, side * 0.37], [side * Math.PI / 2, 0, 0]);
+      return pivot;
+    }) : [];
+
+    return {
+      root,
+      animate(t) {
+        walk(legs, t, o.walk, 0.45);
+        if (tail) tail[0].rotation.y = Math.sin(t * 3) * 0.3;
+        if (trunk) sway(trunk, t, 2, 0.25);
+        wings.forEach((wing, i) => (wing.rotation.x = (i === 0 ? 1 : -1) * Math.sin(t * 3) * 0.4));
+      },
+    };
+  }
+
+  function trex(color) {
+    const root = new THREE.Group();
+    part(root, geometries.sphere, color, [0.55, 0.32, 0.3], [-0.02, 0.02, 0], [0, 0, 0.25]);
+    const head = new THREE.Group();
+    head.position.set(0.36, 0.26, 0);
+    root.add(head);
+    part(head, geometries.sphere, color, [0.34, 0.2, 0.2]);
+    part(head, geometries.sphere, color, [0.28, 0.08, 0.17], [0.03, -0.1, 0]);
+    for (const side of [1, -1]) {
+      for (let i = 0; i < 5; i++) {
+        part(head, geometries.cone, 'beyaz', [0.025, 0.04, 0.025], [0.13 - i * 0.04, -0.06, side * 0.07], [Math.PI, 0, 0]);
+      }
+    }
+    eyes(head, 0.06, 0.05, 0.08, 0.06);
+    for (const side of [1, -1]) tentacle(root, [0.2, -0.02, side * 0.12], [0, 0, 0.8], 2, 0.13, 0.04, color);
+    const legs = [1, -1].map((side) => {
+      part(root, geometries.sphere, color, [0.22, 0.3, 0.12], [-0.05, -0.1, side * 0.14]);
+      const leg = tentacle(root, [-0.05, -0.15, side * 0.14], [0, 0, 0], 1, 0.3, 0.08, color);
+      part(leg[0], geometries.box, color, [0.14, 0.04, 0.07], [0.04, -0.3, 0]);
+      return leg;
+    });
+    const tail = tentacle(root, [-0.27, 0.02, 0], [0, 0, -Math.PI / 2 + 0.2], 3, 0.45, 0.18, color);
+    return {
+      root,
+      animate(t) {
+        walk(legs, t, 6, 0.4);
+        tail[0].rotation.y = Math.sin(t * 2) * 0.25;
+        head.rotation.z = Math.sin(t * 1.5) * 0.08;
+      },
+    };
+  }
+
   const builders = {
     besin: food,
     bakteri: bacterium,
@@ -274,6 +454,22 @@ const Creatures = (() => {
     kraken: (c) => cephalopod(c, {
       head: 1.2, tentacles: 10, segments: 3, length: 0.85, thickness: 0.1,
       eyeball: '#ffd32a', eyeballOptions: { emissive: '#ffb000', emissiveIntensity: 0.8 },
+    }),
+
+    karinca: ant,
+    orumcek: spider,
+    kurbaga: frog,
+    fare: (c) => quadruped(c, { len: 0.5, h: 0.3, w: 0.3, leg: 0.12, legThick: 0.06, head: 0.26, snout: 0.15, ears: 'round', tail: 'thin', walk: 14 }),
+    tavsan: (c) => quadruped(c, { len: 0.5, h: 0.38, w: 0.35, leg: 0.14, legThick: 0.08, head: 0.3, snout: 0.08, ears: 'long', tail: 'ball', walk: 10 }),
+    tilki: (c) => quadruped(c, { len: 0.6, h: 0.26, w: 0.24, leg: 0.28, legThick: 0.06, head: 0.24, snout: 0.18, ears: 'pointy', tail: 'bushy', walk: 10 }),
+    kurt: (c) => quadruped(c, { len: 0.62, h: 0.3, w: 0.26, leg: 0.3, legThick: 0.07, head: 0.26, snout: 0.2, ears: 'pointy', tail: 'bushy', walk: 9 }),
+    ayi: (c) => quadruped(c, { len: 0.62, h: 0.42, w: 0.4, leg: 0.22, legThick: 0.14, head: 0.3, snout: 0.14, ears: 'round', tail: 'ball', walk: 6 }),
+    timsah: (c) => quadruped(c, { len: 0.55, h: 0.16, w: 0.26, leg: 0.1, legThick: 0.07, head: 0.16, snout: 0.4, tail: 'thick', tailLen: 0.55, walk: 8 }),
+    fil: (c) => quadruped(c, { len: 0.6, h: 0.45, w: 0.42, leg: 0.38, legThick: 0.16, head: 0.32, ears: 'big', trunk: true, tusks: true, tail: 'thin', tailLen: 0.2, walk: 4 }),
+    trex,
+    ejderha: (c) => quadruped(c, {
+      len: 0.55, h: 0.32, w: 0.3, leg: 0.25, legThick: 0.1, head: 0.22, snout: 0.14, neck: 0.18,
+      tail: 'thick', tailLen: 0.55, horns: true, wings: true, glowEyes: true, walk: 7,
     }),
   };
 

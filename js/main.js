@@ -1,9 +1,27 @@
-// The game: start as a bacterium, eat smaller sea creatures to grow, and become the kraken.
-// The player always swims forward and steers; the camera follows from behind.
+// The game: start as a bacterium, eat smaller sea creatures to grow into the kraken, then go
+// ashore as an ant and grow into the dragon. The player always moves forward and steers;
+// the camera follows from behind.
 
 const stages = CANLILAR;
 const lastStage = stages.length - 1;
 const firstCageBreaker = stages.find((stage) => stage.kafesKirar) ?? stages[lastStage];
+
+// Where a stage lives: 'deniz' (sea) or 'kara' (land).
+const placeOf = (index) => stages[index].yer ?? 'deniz';
+
+// The stage you grow into after `index`, skipping food rows; -1 after the last one.
+function nextStage(index) {
+  let next = index + 1;
+  while (next <= lastStage && stages[next].besin) next++;
+  return next <= lastStage ? next : -1;
+}
+
+// The first row (the food) of the place `index` lives in.
+function firstStageOfPlace(index) {
+  let first = index;
+  while (first > 0 && placeOf(first - 1) === placeOf(index)) first--;
+  return first;
+}
 
 // ---------- Scene ----------
 
@@ -91,20 +109,34 @@ const hud = {
   ladder: document.getElementById('ladder'),
   banner: document.getElementById('banner'),
   hurtFlash: document.getElementById('hurt-flash'),
+  help: document.getElementById('help'),
 };
 
-for (let i = lastStage; i >= 1; i--) {
-  const item = document.createElement('li');
-  item.textContent = stages[i].ad;
-  item.dataset.stage = i;
-  hud.ladder.appendChild(item);
+// The list on the right: the stages of the place the player is in now.
+function buildLadder() {
+  hud.ladder.replaceChildren();
+  const place = placeOf(state.stage);
+  for (let i = lastStage; i >= 0; i--) {
+    if (stages[i].besin || placeOf(i) !== place) continue;
+    const item = document.createElement('li');
+    item.textContent = stages[i].ad;
+    item.dataset.stage = i;
+    hud.ladder.appendChild(item);
+  }
+  hud.help.textContent = place === 'kara'
+    ? '← → dön · ya da fareye basılı tutup yönlendir'
+    : '← → dön · ↑ ↓ yukarı / aşağı · ya da fareye basılı tutup yönlendir';
+}
+
+function foodNeeded() {
+  return stages[state.stage].yemek ?? AYARLAR.yemekSayisi;
 }
 
 function updateHud() {
   hud.stageName.textContent = stages[state.stage].ad;
-  if (state.stage < lastStage) {
-    hud.progress.textContent = `${state.eaten} / ${AYARLAR.yemekSayisi}`;
-    hud.bar.style.width = `${(100 * state.eaten) / AYARLAR.yemekSayisi}%`;
+  if (nextStage(state.stage) >= 0) {
+    hud.progress.textContent = `${state.eaten} / ${foodNeeded()}`;
+    hud.bar.style.width = `${(100 * state.eaten) / foodNeeded()}%`;
   } else {
     hud.progress.textContent = `Yediğin: ${state.eaten}`;
     hud.bar.style.width = '100%';
@@ -141,6 +173,7 @@ const state = {
   lives: AYARLAR.canSayisi,
   invulnerable: 0,
 };
+if (stages[state.stage].besin) state.stage = nextStage(state.stage);
 
 function saveProgress() {
   Save.store('ilerleme', { stage: state.stage, eaten: state.eaten });
@@ -182,16 +215,16 @@ function createEntity(kind, model, size, position) {
   };
 }
 
-// A random spot in the water around `center`, flattened so creatures stay near the player's depth.
-function findWaterPoint(center, minDistance, maxDistance, size) {
+// A random spot around `center` where a creature of `size` can live. In the sea the spot is
+// flattened so creatures stay near the player's depth.
+function findSpawnPoint(place, center, minDistance, maxDistance, size) {
   for (let attempt = 0; attempt < 6; attempt++) {
     const yaw = Math.random() * Math.PI * 2;
     const distance = minDistance + Math.random() * (maxDistance - minDistance);
     const point = center.clone().addScaledVector(directionOf(yaw, (Math.random() - 0.5) * 0.8), distance);
-    const ground = World.height(point.x, point.z) + size * 0.45;
-    const ceiling = -size * 0.3;
-    if (ground > ceiling) continue;
-    point.y = THREE.MathUtils.clamp(point.y, ground, ceiling);
+    const y = World.placeAt(place, point.x, point.y, point.z, size);
+    if (y === null) continue;
+    point.y = y;
     return point;
   }
   return null;
@@ -199,7 +232,7 @@ function findWaterPoint(center, minDistance, maxDistance, size) {
 
 function spawnCreature(stageIndex, minDistance, maxDistance) {
   const stage = stages[stageIndex];
-  const position = findWaterPoint(player.root.position, minDistance, maxDistance, stage.boy);
+  const position = findSpawnPoint(placeOf(stageIndex), player.root.position, minDistance, maxDistance, stage.boy);
   if (!position) return;
   const creature = createEntity('creature', Creatures.build(stage.sekil, stage.renk), stage.boy, position);
   creature.stageIndex = stageIndex;
@@ -265,6 +298,8 @@ function playerSpeed() {
   return player.size * (stages[state.stage].hiz ?? AYARLAR.hiz);
 }
 
+const onLand = () => placeOf(state.stage) === 'kara';
+
 function isThreat(entity) {
   return entity.kind === 'creature' && entity.stageIndex > state.stage && stages[entity.stageIndex].saldirir;
 }
@@ -273,11 +308,11 @@ function isThreat(entity) {
 function pickPreyStage() {
   const r = Math.random();
   const stepsDown = r < 0.6 ? 1 : r < 0.9 ? 2 : 3;
-  return Math.max(0, state.stage - stepsDown);
+  return Math.max(firstStageOfPlace(state.stage), state.stage - stepsDown);
 }
 
 function pickBigStage() {
-  const candidates = [state.stage + 1, state.stage + 2].filter((i) => i <= lastStage);
+  const candidates = [state.stage + 1, state.stage + 2].filter((i) => i <= lastStage && placeOf(i) === placeOf(state.stage));
   if (candidates.length === 0) return -1;
   return Math.random() < 0.75 ? candidates[0] : candidates[candidates.length - 1];
 }
@@ -336,7 +371,7 @@ function eat(entity) {
 
 function addProgress(amount) {
   state.eaten += amount;
-  if (state.stage < lastStage && state.eaten >= AYARLAR.yemekSayisi) {
+  if (nextStage(state.stage) >= 0 && state.eaten >= foodNeeded()) {
     growUp();
   }
   saveProgress();
@@ -344,12 +379,26 @@ function addProgress(amount) {
 }
 
 function growUp() {
-  state.stage++;
+  const previousPlace = placeOf(state.stage);
+  state.stage = nextStage(state.stage);
   state.eaten = 0;
   state.lives = AYARLAR.canSayisi;
-  createPlayer(player.root.position.clone());
   const name = stages[state.stage].ad;
-  showBanner(state.stage === lastStage ? `${name} oldun! Okyanusun kralı artık sensin!` : `Büyüdün! Yeni hâlin: ${name}`);
+
+  if (placeOf(state.stage) !== previousPlace) {
+    startGame();
+    showBanner(`Kara macerası başlıyor! Yeni hâlin: minicik bir ${name}`);
+    return;
+  }
+
+  createPlayer(player.root.position.clone());
+  const next = nextStage(state.stage);
+  if (next < 0 || placeOf(next) !== placeOf(state.stage)) {
+    const kingdom = onLand() ? 'Karanın' : 'Okyanusun';
+    showBanner(`${name} oldun! ${kingdom} kralı artık sensin!`);
+  } else {
+    showBanner(`Büyüdün! Yeni hâlin: ${name}`);
+  }
   maintainPopulation(true);
 }
 
@@ -416,7 +465,7 @@ function pushPlayerAway(entity, reach) {
   away.normalize();
   player.root.position.copy(entity.root.position).addScaledVector(away, reach);
   player.velocity.copy(away).multiplyScalar(playerSpeed() * 0.6);
-  World.keepInWater(player.root.position, player.size, before);
+  World.keepInPlace(placeOf(state.stage), player.root.position, player.size, before);
 }
 
 function handleCollisions() {
@@ -466,7 +515,9 @@ window.addEventListener('pointerup', () => (pointerDown = false));
 function move(e, dt) {
   const before = e.root.position.clone();
   e.root.position.addScaledVector(e.velocity, dt);
-  return World.keepInWater(e.root.position, e.size, before);
+  // Divers and ships belong to the sea; creatures live where their stage lives.
+  const place = e.kind === 'creature' ? placeOf(e.stageIndex) : e === player ? placeOf(state.stage) : 'deniz';
+  return World.keepInPlace(place, e.root.position, e.size, before);
 }
 
 function updatePlayer(dt) {
@@ -476,6 +527,7 @@ function updatePlayer(dt) {
     turn = THREE.MathUtils.clamp(-pointer.x * 2, -1, 1);
     climb = THREE.MathUtils.clamp(pointer.y * 2, -1, 1);
   }
+  if (onLand()) climb = 0; // walking: the ground decides the height
   player.yaw += turn * 2 * dt;
   player.pitch += (climb * 0.9 - player.pitch) * Math.min(1, dt * 3);
 
@@ -506,6 +558,7 @@ function updateCreature(e, dt) {
     e.wanderPitch = THREE.MathUtils.clamp(e.wanderPitch + (Math.random() - 0.5) * dt, -0.4, 0.4);
     desired.copy(directionOf(e.wanderYaw, e.wanderPitch));
   }
+  if (e.kind === 'creature' && placeOf(e.stageIndex) === 'kara') desired.y = 0;
 
   e.velocity.lerp(desired.multiplyScalar(speed), Math.min(1, dt * 2));
   if (move(e, dt)) e.wanderYaw += Math.PI; // bumped into the shore: turn around
@@ -609,7 +662,10 @@ function startGame() {
   player = null;
   cameraPlaced = false;
   const size = stages[state.stage].boy;
-  createPlayer(new THREE.Vector3(0, -size * 6, 0));
+  const start = onLand() ? World.landStart() : new THREE.Vector3(0, -size * 6, 0);
+  createPlayer(start);
+  World.keepInPlace(placeOf(state.stage), player.root.position, size, start.clone());
+  buildLadder();
   maintainPopulation(true);
   updateHud();
 }
