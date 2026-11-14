@@ -257,9 +257,6 @@ const Creatures = (() => {
     };
   }
 
-  // How far above the cage the ship floats, in cage sizes.
-  const ropeLength = 6;
-
   const builders = {
     besin: food,
     bakteri: bacterium,
@@ -312,8 +309,8 @@ const Creatures = (() => {
     };
   }
 
-  // Shark cage hanging on a rope, with a diver inside.
-  function buildCage() {
+  // Shark cage with a diver inside, hanging on a rope `ropeLength` long above the cage's top.
+  function buildCage(ropeLength) {
     const root = new THREE.Group();
     const metal = 'beyaz';
     const metalOptions = { metalness: 0.7, roughness: 0.35 };
@@ -333,8 +330,7 @@ const Creatures = (() => {
       for (const z of [-0.5, 0.5]) beam([1.04, 0.05, 0.05], [0, y, z]);
       for (const x of [-0.5, 0.5]) beam([0.05, 0.05, 1.04], [x, y, 0]);
     }
-    // Rope up to the ship, which floats `ropeLength` above the cage's center.
-    part(root, geometries.cylinder, '#d6c69a', [0.015, ropeLength - 0.5, 0.015], [0, 0.25 + ropeLength / 2, 0]);
+    part(root, geometries.cylinder, '#d6c69a', [0.015, ropeLength, 0.015], [0, 0.5 + ropeLength / 2, 0]);
 
     const diver = buildDiver();
     diver.root.scale.setScalar(0.62);
@@ -351,13 +347,9 @@ const Creatures = (() => {
     };
   }
 
-  // Research ship floating on the surface. Rescued divers stand on its deck.
+  // Research ship floating on the water surface. Rescued divers stand on its deck.
   function buildShip() {
     const root = new THREE.Group();
-    // A patch of sea surface and sky around the ship.
-    part(root, geometries.box, '#bfefff', [8, 0.01, 1.5], [0, 0.04, 0], undefined, { transparent: true, opacity: 0.45 });
-    part(root, geometries.box, '#e3f7ff', [8, 3, 0.02], [0, 1.55, -0.75], undefined, { emissive: '#bfe9ff', emissiveIntensity: 0.6 });
-
     const hull = new THREE.Group();
     root.add(hull);
     part(hull, geometries.box, 'beyaz', [0.8, 0.16, 0.25], [-0.05, 0, 0]);
@@ -385,5 +377,5 @@ const Creatures = (() => {
     };
   }
 
-  return { build, buildDiver, buildCage, buildShip, ropeLength };
+  return { build, buildDiver, buildCage, buildShip };
 })();

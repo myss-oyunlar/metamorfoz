@@ -1,5 +1,5 @@
 // The game: start as a bacterium, eat smaller sea creatures to grow, and become the kraken.
-// Everything moves on the z = 0 plane; the camera looks at it from the side.
+// The player always swims forward and steers; the camera follows from behind.
 
 const stages = CANLILAR;
 const lastStage = stages.length - 1;
@@ -7,22 +7,25 @@ const firstCageBreaker = stages.find((stage) => stage.kafesKirar) ?? stages[last
 
 // ---------- Scene ----------
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// The logarithmic depth buffer keeps both a bacterium up close and the far coast sharp.
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
-const shallowColor = new THREE.Color(0x2bb5d8);
-const deepColor = new THREE.Color(0x041c3a);
+const skyColor = new THREE.Color(0x9fd8ff);
+const shallowColor = new THREE.Color(0x1f9cc4);
+const deepColor = new THREE.Color(0x03162e);
 scene.background = new THREE.Color();
 scene.fog = new THREE.Fog(0x000000, 1, 2);
 scene.add(new THREE.HemisphereLight(0xd8f6ff, 0x08304a, 1.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-sun.position.set(0.3, 1, 0.8);
+sun.position.set(0.3, 1, 0.5);
 scene.add(sun);
+scene.add(World.create());
 
-const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.01, 1e6);
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -30,7 +33,7 @@ window.addEventListener('resize', () => {
 
 // Floating specks that show the water moving past. Each speck repeats on a grid whose cell
 // size follows the camera distance, so the water looks the same at every creature size.
-const speckCount = 500;
+const speckCount = 600;
 const speckSeeds = Float32Array.from({ length: speckCount * 3 }, () => Math.random());
 const speckPositions = new Float32Array(speckCount * 3);
 const speckGeometry = new THREE.BufferGeometry();
@@ -41,13 +44,12 @@ scene.add(specks);
 
 function updateSpecks(center, cellSize) {
   const wrap = (value) => ((value % cellSize) + cellSize) % cellSize - cellSize / 2;
-  for (let i = 0; i < speckCount; i++) {
-    speckPositions[i * 3] = center.x + wrap(speckSeeds[i * 3] * cellSize - center.x);
-    speckPositions[i * 3 + 1] = center.y + wrap(speckSeeds[i * 3 + 1] * cellSize - center.y);
-    speckPositions[i * 3 + 2] = (speckSeeds[i * 3 + 2] - 0.7) * cellSize;
+  const c = [center.x, center.y, center.z];
+  for (let i = 0; i < speckCount * 3; i++) {
+    speckPositions[i] = c[i % 3] + wrap(speckSeeds[i] * cellSize - c[i % 3]);
   }
   speckGeometry.attributes.position.needsUpdate = true;
-  specks.material.size = cellSize * 0.004;
+  specks.material.size = cellSize * 0.003;
 }
 
 // A number floating in the world, drawn on a canvas.
@@ -147,14 +149,18 @@ function saveProgress() {
 let entities = [];
 let player = null;
 let carriedDiver = null; // the diver the player is carrying to the ship in its mouth
-let depth = (state.stage - 1) / (lastStage - 1);
-const cameraTarget = new THREE.Vector3();
+
+// The direction a creature swims for a heading (yaw, around the vertical) and a climb angle (pitch).
+function directionOf(yaw, pitch) {
+  return new THREE.Vector3(Math.cos(pitch) * Math.cos(yaw), Math.sin(pitch), -Math.cos(pitch) * Math.sin(yaw));
+}
 
 function createEntity(kind, model, size, position) {
   const root = new THREE.Group();
-  const flip = new THREE.Group();
-  flip.add(model.root);
-  root.add(flip);
+  const pivot = new THREE.Group();
+  pivot.rotation.order = 'YZX'; // pitch the nose up first, then turn to the heading
+  pivot.add(model.root);
+  root.add(pivot);
   root.position.copy(position);
   root.scale.setScalar(size);
   scene.add(root);
@@ -162,62 +168,96 @@ function createEntity(kind, model, size, position) {
     kind,
     model,
     root,
-    flip,
+    pivot,
     size,
     displaySize: size,
     velocity: new THREE.Vector3(),
-    facing: 1,
-    heading: Math.random() * Math.PI * 2,
+    yaw: Math.random() * Math.PI * 2,
+    pitch: 0,
+    wanderYaw: Math.random() * Math.PI * 2,
+    wanderPitch: 0,
     phase: Math.random() * 100,
     dying: -1,
     removed: false,
   };
 }
 
-function spawnCreature(stageIndex, position) {
+// A random spot in the water around `center`, flattened so creatures stay near the player's depth.
+function findWaterPoint(center, minDistance, maxDistance, size) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const yaw = Math.random() * Math.PI * 2;
+    const distance = minDistance + Math.random() * (maxDistance - minDistance);
+    const point = center.clone().addScaledVector(directionOf(yaw, (Math.random() - 0.5) * 0.8), distance);
+    const ground = World.height(point.x, point.z) + size * 0.45;
+    const ceiling = -size * 0.3;
+    if (ground > ceiling) continue;
+    point.y = THREE.MathUtils.clamp(point.y, ground, ceiling);
+    return point;
+  }
+  return null;
+}
+
+function spawnCreature(stageIndex, minDistance, maxDistance) {
   const stage = stages[stageIndex];
+  const position = findWaterPoint(player.root.position, minDistance, maxDistance, stage.boy);
+  if (!position) return;
   const creature = createEntity('creature', Creatures.build(stage.sekil, stage.renk), stage.boy, position);
   creature.stageIndex = stageIndex;
+  creature.yaw = creature.wanderYaw;
   entities.push(creature);
 }
 
-function spawnCage(position) {
+// A research ship on the surface with a shark cage hanging below it, near the player's depth.
+function spawnCage() {
   // Cages grow with very big players, so the kraken can still see them.
   const size = Math.max(AYARLAR.insanBoyu * 1.6, player.size * 0.12);
-  const cage = createEntity('cage', Creatures.buildCage(), size, position);
-  cage.hits = Math.max(1, Math.round((AYARLAR.kafesCani * firstCageBreaker.boy) / player.size));
-  cage.cooldown = 0;
-  cage.shake = 0;
-  cage.label = makeLabel();
-  cage.label.sprite.position.set(0, 0.85, 0);
-  cage.label.sprite.scale.setScalar(0.6);
-  cage.label.set(cage.hits);
-  cage.root.add(cage.label.sprite);
-  entities.push(cage);
-
   const shipSize = size * 3;
-  const shipPosition = position.clone();
-  shipPosition.y += size * Creatures.ropeLength - shipSize * 0.4; // crane arm right above the rope
-  const ship = createEntity('ship', Creatures.buildShip(), shipSize, shipPosition);
-  ship.noFlip = true;
-  entities.push(ship);
-  cage.ship = ship;
+  const craneHeight = shipSize * 0.4;
+  const center = player.root.position;
+
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const angle = Math.random() * Math.PI * 2;
+    const distance = (4 + Math.random() * 2) * player.size;
+    const x = center.x + Math.cos(angle) * distance;
+    const z = center.z + Math.sin(angle) * distance;
+    const ground = World.height(x, z);
+    if (ground > -size * 5) continue; // too shallow for a cage
+    const y = THREE.MathUtils.clamp(center.y, ground + size * 1.5, -size * 2.5);
+
+    const ropeLength = (craneHeight - y) / size - 0.5;
+    const cage = createEntity('cage', Creatures.buildCage(ropeLength), size, new THREE.Vector3(x, y, z));
+    cage.noTurn = true;
+    cage.hits = Math.max(1, Math.round((AYARLAR.kafesCani * firstCageBreaker.boy) / player.size));
+    cage.cooldown = 0;
+    cage.shake = 0;
+    cage.label = makeLabel();
+    cage.label.sprite.position.set(0, 0.85, 0);
+    cage.label.sprite.scale.setScalar(0.6);
+    cage.label.set(cage.hits);
+    cage.root.add(cage.label.sprite);
+    entities.push(cage);
+
+    const ship = createEntity('ship', Creatures.buildShip(), shipSize, new THREE.Vector3(x, 0, z));
+    ship.noTurn = true;
+    entities.push(ship);
+    cage.ship = ship;
+    return;
+  }
 }
 
 function createPlayer(position) {
   const stage = stages[state.stage];
   const previous = player;
   player = createEntity('player', Creatures.build(stage.sekil, stage.renk), stage.boy, position);
+  player.yaw = 0;
   if (previous) {
     // Grow smoothly from the previous size instead of jumping.
     player.displaySize = previous.displaySize;
     player.root.scale.setScalar(previous.displaySize);
     player.velocity.copy(previous.velocity);
-    player.facing = previous.facing;
-    player.flip.rotation.copy(previous.flip.rotation);
+    player.yaw = previous.yaw;
+    player.pitch = previous.pitch;
     scene.remove(previous.root);
-  } else {
-    cameraTarget.copy(position);
   }
 }
 
@@ -227,12 +267,6 @@ function playerSpeed() {
 
 function isThreat(entity) {
   return entity.kind === 'creature' && entity.stageIndex > state.stage && stages[entity.stageIndex].saldirir;
-}
-
-function randomPointAround(center, minDistance, maxDistance) {
-  const angle = Math.random() * Math.PI * 2;
-  const distance = minDistance + Math.random() * (maxDistance - minDistance);
-  return new THREE.Vector3(center.x + Math.cos(angle) * distance, center.y + Math.sin(angle) * distance, 0);
 }
 
 // Mostly creatures one step smaller, sometimes two or three steps smaller.
@@ -248,10 +282,9 @@ function pickBigStage() {
   return Math.random() < 0.75 ? candidates[0] : candidates[candidates.length - 1];
 }
 
-// Keeps enough creatures around the player. With `fill`, fills the screen at once
-// (game start, growing up); otherwise adds at most one of each kind per frame just off screen.
+// Keeps enough creatures around the player. With `fill`, fills the area at once
+// (game start, growing up); otherwise adds at most one of each kind per frame, out of sight.
 function maintainPopulation(fill) {
-  const center = player.root.position;
   const s = player.size;
   let prey = 0;
   let big = 0;
@@ -263,11 +296,11 @@ function maintainPopulation(fill) {
     else if ((e.kind === 'cage' && !e.broken) || e.kind === 'diver') rescues++;
   }
 
-  const preyWanted = 14;
+  const preyWanted = 18;
   const bigWanted = 2;
   do {
     if (prey < preyWanted) {
-      spawnCreature(pickPreyStage(), randomPointAround(center, fill ? 2 * s : 8 * s, fill ? 9 * s : 12 * s));
+      spawnCreature(pickPreyStage(), fill ? 2 * s : 8 * s, fill ? 9 * s : 12 * s);
       prey++;
     }
   } while (fill && prey < preyWanted);
@@ -275,12 +308,12 @@ function maintainPopulation(fill) {
   do {
     const bigStage = big < bigWanted ? pickBigStage() : -1;
     if (bigStage < 0) break;
-    spawnCreature(bigStage, randomPointAround(center, fill ? 8 * s : 9 * s, 13 * s));
+    spawnCreature(bigStage, fill ? 8 * s : 9 * s, 13 * s);
     big++;
   } while (fill);
 
   if (stages[state.stage].kafesKirar && rescues === 0 && (fill || Math.random() < 0.004)) {
-    spawnCage(randomPointAround(center, 5 * s, 7 * s));
+    spawnCage();
   }
 }
 
@@ -294,7 +327,7 @@ function removeFarEntities() {
   }
 }
 
-// ---------- Eating, growing, getting hurt ----------
+// ---------- Eating, growing, getting hurt, rescuing ----------
 
 function eat(entity) {
   entity.dying = 0;
@@ -356,7 +389,7 @@ function breakCage(cage) {
   }
   cage.model.root.remove(cage.model.diver.root);
   const diver = createEntity('diver', Creatures.buildDiver(), cage.size / 1.6, cage.root.position);
-  diver.noFlip = true;
+  diver.noTurn = true;
   diver.ship = cage.ship;
   entities.push(diver);
   showBanner('Kafes kırıldı! Dalgıcı ağzına al, gemiye götür!');
@@ -364,7 +397,7 @@ function breakCage(cage) {
 
 function pickUpDiver(diver) {
   carriedDiver = diver;
-  showBanner('Şimdi dalgıcı gemiye götür! Yukarı yüz ⬆');
+  showBanner('Şimdi dalgıcı yukarıdaki gemiye götür! ⬆');
 }
 
 function deliverDiver(ship) {
@@ -377,11 +410,13 @@ function deliverDiver(ship) {
 
 // Moves the player out of an entity it bumped into, and bounces it back a little.
 function pushPlayerAway(entity, reach) {
+  const before = player.root.position.clone();
   const away = new THREE.Vector3().subVectors(player.root.position, entity.root.position);
   if (away.lengthSq() < 1e-9) away.set(1, 0, 0);
   away.normalize();
   player.root.position.copy(entity.root.position).addScaledVector(away, reach);
   player.velocity.copy(away).multiplyScalar(playerSpeed() * 0.6);
+  World.keepInWater(player.root.position, player.size, before);
 }
 
 function handleCollisions() {
@@ -409,12 +444,13 @@ function handleCollisions() {
 const keys = new Set();
 window.addEventListener('keydown', (event) => {
   keys.add(event.code);
-  if (event.code.startsWith('Arrow')) event.preventDefault();
+  if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault();
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 const pressed = (...codes) => (codes.some((code) => keys.has(code)) ? 1 : 0);
 
-// Holding the mouse button (or a finger) swims toward it.
+// Holding the mouse button (or a finger) steers toward it: right of the middle turns right,
+// above the middle swims up.
 const pointer = new THREE.Vector2();
 let pointerDown = false;
 function setPointer(event) {
@@ -426,36 +462,29 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
 });
 window.addEventListener('pointermove', setPointer);
 window.addEventListener('pointerup', () => (pointerDown = false));
-const raycaster = new THREE.Raycaster();
-const swimPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+
+function move(e, dt) {
+  const before = e.root.position.clone();
+  e.root.position.addScaledVector(e.velocity, dt);
+  return World.keepInWater(e.root.position, e.size, before);
+}
 
 function updatePlayer(dt) {
-  const direction = new THREE.Vector3(
-    pressed('ArrowRight', 'KeyD') - pressed('ArrowLeft', 'KeyA'),
-    pressed('ArrowUp', 'KeyW') - pressed('ArrowDown', 'KeyS'),
-    0
-  );
+  let turn = pressed('ArrowLeft', 'KeyA') - pressed('ArrowRight', 'KeyD');
+  let climb = pressed('ArrowUp', 'KeyW') - pressed('ArrowDown', 'KeyS');
   if (pointerDown) {
-    raycaster.setFromCamera(pointer, camera);
-    const target = new THREE.Vector3();
-    if (raycaster.ray.intersectPlane(swimPlane, target)) {
-      direction.subVectors(target, player.root.position).setZ(0);
-      if (direction.length() < player.size * 0.3) direction.set(0, 0, 0);
-    }
+    turn = THREE.MathUtils.clamp(-pointer.x * 2, -1, 1);
+    climb = THREE.MathUtils.clamp(pointer.y * 2, -1, 1);
   }
-  if (direction.lengthSq() > 0) direction.normalize().multiplyScalar(playerSpeed());
-  player.velocity.lerp(direction, Math.min(1, dt * 4));
-  player.root.position.addScaledVector(player.velocity, dt);
+  player.yaw += turn * 2 * dt;
+  player.pitch += (climb * 0.9 - player.pitch) * Math.min(1, dt * 3);
+
+  const forward = directionOf(player.yaw, player.pitch).multiplyScalar(playerSpeed());
+  player.velocity.lerp(forward, Math.min(1, dt * 4));
+  move(player, dt);
 
   player.displaySize += (player.size - player.displaySize) * Math.min(1, dt * 2);
   player.root.scale.setScalar(player.displaySize);
-}
-
-// The carried diver rides in the player's mouth.
-function updateCarriedDiver(diver) {
-  diver.root.position.copy(player.root.position);
-  diver.root.position.x += player.facing * player.displaySize * 0.45;
-  diver.velocity.set(0, 0, 0);
 }
 
 function updateCreature(e, dt) {
@@ -473,12 +502,19 @@ function updateCreature(e, dt) {
     desired.copy(toPlayer).normalize();
     speed = Math.min(e.size * 1.6, playerSpeed() * 0.75);
   } else {
-    e.heading += (Math.random() - 0.5) * dt * 2;
-    desired.set(Math.cos(e.heading), Math.sin(e.heading) * 0.5, 0);
+    e.wanderYaw += (Math.random() - 0.5) * dt * 2;
+    e.wanderPitch = THREE.MathUtils.clamp(e.wanderPitch + (Math.random() - 0.5) * dt, -0.4, 0.4);
+    desired.copy(directionOf(e.wanderYaw, e.wanderPitch));
   }
 
   e.velocity.lerp(desired.multiplyScalar(speed), Math.min(1, dt * 2));
-  e.root.position.addScaledVector(e.velocity, dt);
+  if (move(e, dt)) e.wanderYaw += Math.PI; // bumped into the shore: turn around
+}
+
+// The carried diver rides in the player's mouth.
+function updateCarriedDiver(diver) {
+  diver.root.position.copy(player.root.position).addScaledVector(directionOf(player.yaw, player.pitch), player.displaySize * 0.45);
+  diver.velocity.set(0, 0, 0);
 }
 
 // Eaten creatures shrink into the player's mouth.
@@ -489,8 +525,7 @@ function updateDying(e, dt) {
     e.removed = true;
     return;
   }
-  const mouth = player.root.position.clone();
-  mouth.x += player.facing * player.displaySize * 0.4;
+  const mouth = player.root.position.clone().addScaledVector(directionOf(player.yaw, player.pitch), player.displaySize * 0.4);
   e.root.position.lerp(mouth, Math.min(1, dt * 12));
   e.root.scale.setScalar(e.size * (1 - progress));
 }
@@ -508,37 +543,60 @@ function updateCage(cage, dt, t) {
     return;
   }
   cage.shake = Math.max(0, cage.shake - dt);
-  cage.flip.position.x = Math.sin(t * 60) * cage.shake * 0.1;
-  cage.flip.position.y = Math.sin(t * 1.5 + cage.phase) * 0.03;
+  cage.pivot.position.x = Math.sin(t * 60) * cage.shake * 0.1;
 }
 
-// Turns a creature toward where it swims, and tilts it up or down.
-function updateFacing(e, dt) {
-  if (e.noFlip) return;
-  if (Math.abs(e.velocity.x) > e.size * 0.05) e.facing = Math.sign(e.velocity.x);
-  const targetYaw = e.facing > 0 ? 0 : Math.PI;
-  e.flip.rotation.y += (targetYaw - e.flip.rotation.y) * Math.min(1, dt * 8);
-  const pitch = THREE.MathUtils.clamp(Math.atan2(e.velocity.y, Math.abs(e.velocity.x) + e.size * 0.1), -0.6, 0.6);
-  e.flip.rotation.z += (pitch * 0.6 - e.flip.rotation.z) * Math.min(1, dt * 5);
+const angleBetween = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+// Turns a creature toward where it swims. The player's heading comes from steering instead.
+function updateOrientation(e, dt) {
+  if (e.noTurn) return;
+  if (e !== player) {
+    const speed = e.velocity.length();
+    if (speed > e.size * 0.05) {
+      const targetYaw = Math.atan2(-e.velocity.z, e.velocity.x);
+      const targetPitch = Math.asin(THREE.MathUtils.clamp(e.velocity.y / speed, -1, 1)) * 0.8;
+      e.yaw += angleBetween(e.yaw, targetYaw) * Math.min(1, dt * 4);
+      e.pitch += (targetPitch - e.pitch) * Math.min(1, dt * 4);
+    }
+  }
+  e.pivot.rotation.set(0, e.yaw, e.pitch);
 }
+
+// ---------- Camera ----------
+
+const cameraPosition = new THREE.Vector3();
+let cameraPlaced = false;
 
 function updateCamera(dt) {
-  cameraTarget.lerp(player.root.position, Math.min(1, dt * 5));
-  const distance = player.displaySize * 7;
-  camera.position.set(cameraTarget.x, cameraTarget.y + distance * 0.05, distance);
-  camera.lookAt(cameraTarget.x, cameraTarget.y, 0);
-  camera.near = distance * 0.02;
-  camera.far = distance * 6;
+  const distance = player.displaySize * 5;
+  const target = player.root.position;
+  const desired = target.clone().addScaledVector(directionOf(player.yaw, 0), -distance);
+  desired.y += distance * 0.35;
+  desired.y = Math.max(desired.y, World.height(desired.x, desired.z) + distance * 0.1);
+  if (cameraPlaced) cameraPosition.lerp(desired, Math.min(1, dt * 4));
+  else cameraPosition.copy(desired);
+  cameraPlaced = true;
+
+  camera.position.copy(cameraPosition);
+  camera.lookAt(target.x, target.y + distance * 0.1, target.z);
+  camera.near = distance * 0.01;
   camera.updateProjectionMatrix();
 
-  // The water gets darker as the player grows, like swimming into the deep sea.
-  depth += ((state.stage - 1) / (lastStage - 1) - depth) * Math.min(1, dt);
-  scene.background.copy(shallowColor).lerp(deepColor, depth);
+  // Under water: the deeper, the darker, and you can't see far. Above water: sky and no fog.
+  const underwater = camera.position.y < 0;
+  if (underwater) {
+    scene.background.copy(shallowColor).lerp(deepColor, THREE.MathUtils.clamp(-camera.position.y / 15000, 0, 1));
+    scene.fog.near = distance * 0.8;
+    scene.fog.far = distance * 4;
+  } else {
+    scene.background.copy(skyColor);
+    scene.fog.near = 1e7;
+    scene.fog.far = 2e7;
+  }
   scene.fog.color.copy(scene.background);
-  scene.fog.near = distance * 0.9;
-  scene.fog.far = distance * 3;
-
-  updateSpecks(cameraTarget, distance * 2.5);
+  specks.visible = underwater;
+  updateSpecks(target, distance * 3);
 }
 
 // ---------- Start, restart, main loop ----------
@@ -549,7 +607,9 @@ function startGame() {
   carriedDiver = null;
   if (player) scene.remove(player.root);
   player = null;
-  createPlayer(new THREE.Vector3());
+  cameraPlaced = false;
+  const size = stages[state.stage].boy;
+  createPlayer(new THREE.Vector3(0, -size * 6, 0));
   maintainPopulation(true);
   updateHud();
 }
@@ -577,7 +637,7 @@ renderer.setAnimationLoop(() => {
   state.invulnerable = Math.max(0, state.invulnerable - dt);
 
   updatePlayer(dt);
-  updateFacing(player, dt);
+  updateOrientation(player, dt);
   player.model.animate(t);
   player.root.visible = state.invulnerable <= 0 || Math.floor(t * 10) % 2 === 0;
 
@@ -587,7 +647,7 @@ renderer.setAnimationLoop(() => {
     else if (e.kind === 'cage') updateCage(e, dt, t);
     else if (e === carriedDiver) updateCarriedDiver(e);
     else if (e.kind !== 'ship') updateCreature(e, dt);
-    updateFacing(e, dt);
+    updateOrientation(e, dt);
     e.model.animate(t + e.phase);
   }
 
