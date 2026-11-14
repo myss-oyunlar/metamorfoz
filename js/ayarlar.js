@@ -17,6 +17,7 @@ const AYARLAR = {
 //             pembe, gri, koyu gri, beyaz, siyah, kahverengi
 // saldirir:   Senden büyükse seni kovalar mı? (true = evet, false = hayır)
 // kafesKirar: Bu canlıyken dalgıç kafeslerini kırabilir misin?
+// hiz:        Bir canlıya özel yazarsan, o canlı için yukarıdaki hız yerine bu geçerli olur.
 //
 // İlk satır (Besin) bakterinin yemeği, onu oynayamazsın.
 const CANLILAR = [
@@ -33,5 +34,5 @@ const CANLILAR = [
   { ad: 'Köpek Balığı',   sekil: 'kopekbaligi', boy: 512,  renk: 'gri',       saldirir: true, kafesKirar: true },
   { ad: 'Megalodon',      sekil: 'megalodon',   boy: 1024, renk: 'koyu gri',  saldirir: true, kafesKirar: true },
   { ad: 'Mavi Balina',    sekil: 'balina',      boy: 2048, renk: 'mavi',      saldirir: false },
-  { ad: 'Kraken',         sekil: 'kraken',      boy: 8192, renk: 'mor',       saldirir: true, kafesKirar: true },
+  { ad: 'Kraken',         sekil: 'kraken',      boy: 8192, renk: 'mor',       saldirir: true, kafesKirar: true, hiz: 2 },
 ];

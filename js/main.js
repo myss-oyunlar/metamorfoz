@@ -262,7 +262,7 @@ function createPlayer(position) {
 }
 
 function playerSpeed() {
-  return player.size * AYARLAR.hiz;
+  return player.size * (stages[state.stage].hiz ?? AYARLAR.hiz);
 }
 
 function isThreat(entity) {
